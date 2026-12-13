@@ -3,6 +3,7 @@
 
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
+local TextChatService = game:GetService("TextChatService")
 
 local player = Players.LocalPlayer
 local gui = Instance.new("ScreenGui")
@@ -75,25 +76,15 @@ title.TextColor3 = white
 title.TextSize = 22
 title.Font = Enum.Font.GothamBold
 
-local subtitle = Instance.new("TextLabel", main)
-subtitle.Position = UDim2.fromOffset(0, 52)
-subtitle.Size = UDim2.new(1, 0, 0, 18)
-subtitle.BackgroundTransparency = 1
-subtitle.Text = "MANUAL REDEEM"
-subtitle.TextColor3 = soft
-subtitle.TextSize = 11
-subtitle.Font = Enum.Font.Gotham
-
 -- Status
 local status = Instance.new("TextLabel", main)
 status.Position = UDim2.fromOffset(15, 78)
 status.Size = UDim2.new(1, -30, 0, 36)
-status.BackgroundColor3 = panel
+status.BackgroundTransparency = 1
 status.Text = "Paste a code below"
 status.TextColor3 = white
 status.TextSize = 13
 status.Font = Enum.Font.GothamMedium
-Instance.new("UICorner", status).CornerRadius = UDim.new(0, 8)
 
 -- Code input
 local input = Instance.new("TextBox", main)
@@ -226,26 +217,98 @@ submit.MouseButton1Click:Connect(function()
         return
     end
 
-    -- count 1 2 3 4 5, then submit
     for i = 1, 5 do
-        status.Text = tostring(i)
-        status.TextColor3 = soft
+        submit.Text = tostring(i)
         task.wait(SUBMIT_DELAY)
     end
 
-    -- write the code and submit
     local code = (input.Text or ""):gsub("%s+", "")
     if code ~= "" then box.Text = code end
 
     if firesignal then
         firesignal(box.FocusLost, true)
+        submit.Text = "✓ SUBMITTED"
         status.Text = "✓ submitted"
+        status.TextColor3 = green
+    else
+        submit.Text = "SUBMIT"
+        status.Text = "✗ executor has no firesignal"
+        status.TextColor3 = red
+    end
+    task.wait(0.5)
+    submit.Text = "SUBMIT"
+    busy = false
+end)
+
+-- Listen / snipe
+local listening = false
+local lastCode, lastTime = nil, 0
+
+local listen = Instance.new("TextButton", main)
+listen.Position = UDim2.new(1, -90, 0, 22)
+listen.Size = UDim2.fromOffset(80, 22)
+listen.BackgroundColor3 = panel
+listen.Text = "LISTEN: OFF"
+listen.TextColor3 = red
+listen.TextSize = 10
+listen.Font = Enum.Font.GothamBold
+Instance.new("UICorner", listen).CornerRadius = UDim.new(0, 6)
+
+listen.MouseButton1Click:Connect(function()
+    listening = not listening
+    listen.Text = listening and "LISTEN: ON" or "LISTEN: OFF"
+    listen.TextColor3 = listening and green or red
+end)
+
+local function snipe(text)
+    if not listening then return end
+    local _, e = text:lower():find("use code%s+")
+    if not e then return end
+    local code = text:sub(e + 1):match("^[%w_%-]+")
+    if not code then return end
+
+    -- ignore duplicate fires of the same message
+    if code == lastCode and tick() - lastTime < 3 then return end
+    lastCode, lastTime = code, tick()
+
+    input.Text = code
+    local box = findCodeInput()
+    if not box then
+        status.Text = "✗ code box not found"
+        status.TextColor3 = red
+        return
+    end
+    box.Text = code
+    if firesignal then
+        firesignal(box.FocusLost, true)
+        status.Text = "✓ sniped: " .. code
         status.TextColor3 = green
     else
         status.Text = "✗ executor has no firesignal"
         status.TextColor3 = red
     end
-    busy = false
+end
+
+local function isSammy(plr)
+    return plr.Name:lower():find("sammy") ~= nil
+        or plr.DisplayName:lower():find("sammy") ~= nil
+end
+
+local function hook(plr)
+    if isSammy(plr) then
+        plr.Chatted:Connect(snipe)
+    end
+end
+for _, p in ipairs(Players:GetPlayers()) do hook(p) end
+Players.PlayerAdded:Connect(hook)
+
+pcall(function()
+    TextChatService.MessageReceived:Connect(function(m)
+        local src = m.TextSource
+        if not src then return end
+        local plr = Players:GetPlayerByUserId(src.UserId)
+        if plr and isSammy(plr) then snipe(m.Text) end
+    end)
 end)
 
 -- R = reset
